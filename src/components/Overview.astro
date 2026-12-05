@@ -2,11 +2,14 @@
 import { overview } from '../data/site';
 
 // Two timelines drawn to scale. Time runs down the page, newest at the top.
+// Positions are worked out here at build time. The pieces that depend on today's date
+// ("Now", ongoing bars, the part of a bar still in the future) are marked with data-live
+// and re-positioned in the browser (see the script below), so they never go stale.
 const PX_PER_YEAR = 44;
 const PAD = 14;
 
-const now = new Date();
-const nowT = now.getFullYear() + now.getMonth() / 12;
+const buildNow = new Date();
+const nowT = buildNow.getFullYear() + buildNow.getMonth() / 12; // fallback if JavaScript is off
 
 // 'YYYY-MM' -> decimal year
 const t = (key: string) => Number(key.slice(0, 4)) + (Number(key.slice(5)) - 1) / 12;
@@ -22,17 +25,22 @@ const maxT = Math.max(...spans.map(endOf), nowT);
 const height = (maxT - minT) * PX_PER_YEAR + PAD * 2;
 const y = (time: number) => (maxT - time) * PX_PER_YEAR + PAD;
 
-// One bar (or dot) per item. A bar that runs past "now" is split: solid up to now, faded after.
 const layout = (items: Span[]) =>
   items.map((s) => {
     const start = startOf(s);
     const end = endOf(s);
+    const ongoing = !s.point && !s.end; // runs up to today
+    const pending = !s.point && !!s.end && end > nowT; // ends in the future (e.g. expected graduation)
     const solidEnd = Math.min(end, nowT);
     return {
       ...s,
+      start,
+      end,
+      ongoing,
+      pending,
       center: s.point ? y(start) : (y(start) + y(end)) / 2,
       solid: { top: y(solidEnd), height: Math.max((solidEnd - start) * PX_PER_YEAR, 6) },
-      future: end > nowT ? { top: y(end), height: (end - Math.max(start, nowT)) * PX_PER_YEAR } : null,
+      future: pending ? { top: y(end), height: (end - Math.max(start, nowT)) * PX_PER_YEAR } : null,
     };
   });
 
@@ -40,10 +48,7 @@ const work = layout(overview.work as Span[]);
 const education = layout(overview.education as Span[]);
 
 const years: number[] = [];
-for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
-  // Skip a year tick that would collide with the "Now" label.
-  if (Math.abs(yr - nowT) >= 0.3) years.push(yr);
-}
+for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) years.push(yr);
 ---
 
 <section class="mx-auto max-w-3xl border-y border-line px-6 py-12">
@@ -55,7 +60,14 @@ for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
     <p class="pl-3">{overview.educationTitle}</p>
   </div>
 
-  <div class="mt-3 grid grid-cols-[1fr_3.25rem_1fr]" style={`height: ${height}px`}>
+  <div
+    id="overview-chart"
+    class="mt-3 grid grid-cols-[1fr_3.25rem_1fr]"
+    style={`height: ${height}px`}
+    data-px={PX_PER_YEAR}
+    data-pad={PAD}
+    data-maxt={maxT}
+  >
     {/* Work lane (bars on the right edge, labels to their left) */}
     <div class="relative">
       {
@@ -64,17 +76,26 @@ for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
             <div
               class="absolute right-0 w-1.5 rounded-full bg-work"
               style={`top: ${s.solid.top}px; height: ${s.solid.height}px`}
+              data-live={s.ongoing || s.pending ? 'solid' : undefined}
+              data-start={s.start}
+              data-end={s.ongoing ? 'now' : s.end}
             />
             {s.future && (
               <div
                 class="absolute right-0 w-1.5 rounded-full bg-work opacity-30"
                 style={`top: ${s.future.top}px; height: ${s.future.height}px`}
+                data-live="future"
+                data-start={s.start}
+                data-end={s.end}
               />
             )}
             <a
               href={s.href}
               class="absolute right-4 -translate-y-1/2 text-right leading-tight hover:text-accent"
               style={`top: ${s.center}px`}
+              data-live={s.ongoing ? 'label' : undefined}
+              data-start={s.start}
+              data-end={s.ongoing ? 'now' : s.end}
             >
               <span class="block text-sm font-medium">{s.label}</span>
               <span class="block text-xs text-muted">{s.years}</span>
@@ -90,7 +111,8 @@ for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
         years.map((yr) => (
           <span
             class="absolute left-0 right-0 -translate-y-1/2 text-center text-[11px] text-muted"
-            style={`top: ${y(yr)}px`}
+            style={`top: ${y(yr)}px; visibility: ${Math.abs(yr - nowT) < 0.3 ? 'hidden' : 'visible'}`}
+            data-year={yr}
           >
             {yr}
           </span>
@@ -99,6 +121,7 @@ for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
       <span
         class="absolute left-0 right-0 -translate-y-1/2 text-center text-[11px] font-semibold text-accent"
         style={`top: ${y(nowT)}px`}
+        data-live="nowlabel"
       >
         {overview.nowLabel}
       </span>
@@ -114,31 +137,39 @@ for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
                 class="absolute -left-[3px] h-3 w-3 -translate-y-1/2 rounded-full bg-study"
                 style={`top: ${s.center}px`}
               />
-              <a
-                href={s.href}
-                class="absolute left-5 -translate-y-1/2 leading-tight hover:text-accent"
+              <div
+                class="absolute left-5 -translate-y-1/2 leading-tight"
                 style={`top: ${s.center}px`}
               >
                 <span class="text-sm font-medium">{s.label}</span>
                 <span class="ml-1.5 text-xs text-muted">{s.years}</span>
-              </a>
+              </div>
             </>
           ) : (
             <>
               <div
                 class="absolute left-0 w-1.5 rounded-full bg-study"
                 style={`top: ${s.solid.top}px; height: ${s.solid.height}px`}
+                data-live={s.ongoing || s.pending ? 'solid' : undefined}
+                data-start={s.start}
+                data-end={s.ongoing ? 'now' : s.end}
               />
               {s.future && (
                 <div
                   class="absolute left-0 w-1.5 rounded-full bg-study opacity-30"
                   style={`top: ${s.future.top}px; height: ${s.future.height}px`}
+                  data-live="future"
+                  data-start={s.start}
+                  data-end={s.end}
                 />
               )}
               <a
                 href={s.href}
                 class="absolute left-4 -translate-y-1/2 leading-tight hover:text-accent"
                 style={`top: ${s.center}px`}
+                data-live={s.ongoing ? 'label' : undefined}
+                data-start={s.start}
+                data-end={s.ongoing ? 'now' : s.end}
               >
                 <span class="block text-sm font-medium">{s.label}</span>
                 <span class="block text-xs text-muted">{s.years}</span>
@@ -155,3 +186,47 @@ for (let yr = Math.ceil(minT); yr <= Math.floor(maxT); yr++) {
     <p class="mt-2 text-2xl font-semibold tracking-tight">{overview.tools}</p>
   </div>
 </section>
+
+<script>
+  // Re-position everything that depends on today's date, using the visitor's clock.
+  const chart = document.getElementById('overview-chart');
+  if (chart) {
+    const PX = Number(chart.dataset.px);
+    const PAD = Number(chart.dataset.pad);
+    const MAXT = Number(chart.dataset.maxt);
+
+    const today = new Date();
+    // The chart's top edge is fixed, so "now" can never go above it.
+    const now = Math.min(today.getFullYear() + today.getMonth() / 12, MAXT);
+    const y = (time: number) => (MAXT - time) * PX + PAD;
+
+    chart.querySelectorAll<HTMLElement>('[data-live]').forEach((el) => {
+      const start = Number(el.dataset.start);
+      const end = el.dataset.end === 'now' ? now : Number(el.dataset.end);
+      switch (el.dataset.live) {
+        case 'solid': {
+          const solidEnd = Math.min(end, now);
+          el.style.top = `${y(solidEnd)}px`;
+          el.style.height = `${Math.max((solidEnd - start) * PX, 6)}px`;
+          break;
+        }
+        case 'future': {
+          el.style.top = `${y(end)}px`;
+          el.style.height = `${Math.max(end - Math.max(start, now), 0) * PX}px`;
+          break;
+        }
+        case 'label':
+          el.style.top = `${(y(start) + y(end)) / 2}px`;
+          break;
+        case 'nowlabel':
+          el.style.top = `${y(now)}px`;
+          break;
+      }
+    });
+
+    // Hide a year tick that would sit on top of the "Now" label.
+    chart.querySelectorAll<HTMLElement>('[data-year]').forEach((el) => {
+      el.style.visibility = Math.abs(Number(el.dataset.year) - now) < 0.3 ? 'hidden' : 'visible';
+    });
+  }
+</script>

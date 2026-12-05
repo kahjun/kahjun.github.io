@@ -7,7 +7,14 @@ interface Props {
   description?: string;
 }
 
-const { title = profile.name, description = `${profile.name}. ${profile.tagline}` } = Astro.props;
+const {
+  title = profile.pageTitle,
+  description = `${profile.tagline} ${profile.blurb}`,
+} = Astro.props;
+
+// Absolute URLs are needed for link previews (LinkedIn, WhatsApp, Slack...).
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const shareImage = new URL('/og.png', Astro.site);
 ---
 
 <!doctype html>
@@ -15,10 +22,26 @@ const { title = profile.name, description = `${profile.name}. ${profile.tagline}
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href={canonical} />
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>{title}</title>
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Link preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={profile.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={shareImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={`${profile.name}: ${profile.tagline}`} />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body class="antialiased">
     <slot />

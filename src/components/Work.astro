@@ -5,9 +5,8 @@ import EntryList from './EntryList.astro';
 ---
 
 <section id="work" class="scroll-mt-12 mx-auto max-w-3xl px-6 py-16">
-  <h2 class="text-3xl font-bold tracking-tight">{workSection.heading}</h2>
-  <p class="mt-2 text-muted">{workSection.intro}</p>
-  <div class="mt-10">
+  <h2 class="text-3xl font-semibold tracking-tight">{workSection.heading}</h2>
+  <div class="mt-8">
     <EntryList items={work} tone="work" />
   </div>
 </section>
